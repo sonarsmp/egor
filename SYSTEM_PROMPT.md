@@ -28,7 +28,7 @@
 | Конфиги / тексты / БД / GUI | `decalium-std-config`, `-adventure`, `-paper`, `-database`, `-gui` `1.2.3-SNAPSHOT` | `implementation` |
 | БД | HikariCP `5.0.1`, JDBI `3.53.0` (`core` + `sqlobject`) | `implementation` |
 | Миграции | Flyway `10.12.0` (`flyway-mysql`) | `implementation` |
-| Команды | Strokkur Commands `2.1.4` (`annotations-paper` + `processor-paper`) | `compileOnly` / `annotationProcessor` |
+| Команды | Strokkur Commands `2.3.2-SNAPSHOT` (`annotations-paper` + `processor-paper`) | `compileOnly` / `annotationProcessor` |
 | GUI | `decalium-std-gui` `1.2.3-SNAPSHOT`; InventoryGUI — только legacy | `implementation` |
 | Тексты | Adventure + MiniMessage (транзитивно через Paper / std) | — |
 | Экономика | Vault API `1.7` | `compileOnly` |
@@ -49,6 +49,10 @@
   `maven("https://repo.decalium.ru/snapshots/")`.
   Все модули std держи одной версии; при странном поведении обнови снапшот
   (`./gradlew build --refresh-dependencies`).
+- Strokkur Commands `2.3.2-SNAPSHOT` берётся из EldoNexus, поэтому в `repositories { }`
+  должен быть `maven("https://eldonexus.de/repository/maven-public")`.
+  Актуальная версия — снапшот (релиза `2.3.2` пока нет); при странном поведении
+  обнови снапшот через `--refresh-dependencies`.
 - `decalium-std-gui` зависит от `decalium-std-adventure` и `decalium-std-paper`
   (`compileOnlyApi`), поэтому подключай все три модуля явно:
 
