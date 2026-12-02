@@ -1,307 +1,700 @@
-# SonarUI — Гайдлайны дизайна и архитектуры (Frontend & Backend)
+# SonarUI: декларативный API для плагинов
 
-Документ описывает общие термины, визуальную систему, цветовую палитру, типографику, геометрию и программные контракты для разработки диалоговых меню на базе `sonar-ui-lib` и `sonar-ui-plugin`. Текущая версия проекта нацелена на **Paper 26.3 и Java 25**; модуль библиотеки компилируется только против `paper-api` с `compileOnly`.
+Практический гайд для Paper-плагинов, которые используют `sonar-ui-lib` через
+декларативный layout API. Цель — собирать диалоги как дерево компонентов, а не
+вручную рисовать пиксели и выставлять координаты.
 
----
+Актуально для **Paper 26.3+, Java 25, SonarUI 1.3.x**.
 
-## Часть I. Внешний дизайн (Visual & Frontend)
-
-### 1. Общие термины UI
-
-| Термин | Описание |
-| --- | --- |
-| **Panel** (`panel`) | Основная подложка окна диалога (`9-slice`, рамка `2 px`, срезанные внешние углы `1×1 px`). |
-| **Card** (`card`) | Полупрозрачный интерактивный блок строки списка (`9-slice`, высота по умолчанию `16 px`). |
-| **Pill / Pill Disabled** (`pill`, `pill_disabled`) | Компактная кнопка-пилюля для навигации/пагинации (`22×16 px`). |
-| **Divider** (`bar`) | Двухпиксельный горизонтальный разделитель-шов с эффектом лёгкого тиснения. |
-| **Sprite** (`sprite`) | Небольшой монохромный белый растровый элемент (например, шевроны `4×7 px`), тонируемый цветом текста при рендере. |
-| **ObjectIcon** | Нативный встроенный спрайт Minecraft `8×8 px` (`ATLAS` из атласа или `PLAYER` голова игрока). |
-| **Badge** | Правая мета-область карточки (обычно иконка измерения/статуса + короткая подпись). |
-| **HitArea** | Невидимая кликабельная зона (`x, y, w, h`) поверх слоя пиксельной графики с тултипом и обработчиком клика. |
-| **Fallback Dialog** | Стандартный нативный Paper-диалог (`notice` / `multiAction`), автоматически показываемый при отсутствии ресурспака (если включён `require-resource-pack`). |
+> Для новых экранов используй `Ui` + `UiDocument`.
+> `PixelCanvas`, `PixelListDialog` и ручные `x/y` — низкоуровневый/legacy-путь,
+> только для случаев, которые действительно нельзя выразить декларативно.
 
 ---
 
-### 2. Цветовая система (Milky-Black / Smoked Obsidian)
+## 1. Что подключается
 
-Эстетика строится на приглушённом угольно-молочном фоне с едва заметным холодным фиолетово-сланцевым оттенком, тонким верхним `1 px` bevel-бликом и без жёстких кислотных обводок.
+`sonar-ui-lib` — compile-time API. В рантайме классы предоставляет плагин
+**SonarUI**. Не шейдь библиотеку в свой jar: интерфейс `SonarUi` должен быть
+одним и тем же классом для `ServicesManager`.
 
-#### Поверхности (PNG 9-slice, RGBA)
+```kotlin
+repositories {
+    mavenCentral()
+    maven("https://repo.decalium.ru/snapshots/")
+    maven("https://repo.papermc.io/repository/maven-public/")
+}
 
-| Элемент | Внешний край (`1 px`) | Верхний блик (`1 px`) | Боковой контур | Нижняя тень | Заливка центра |
-| --- | --- | --- | --- | --- | --- |
-| **Panel** (`panel.png`) | `#0C0C0E` (`91%`) | `#36353A` (`87%`) | `#2E2D32` (`87%`) | `#121215` (`89%`) | `#1C1B1F` (`85%`) |
-| **Card** (`card.png`) | `#08080A` (`57%`) | `#4C4B55` (`38%`) | `#3E3D46` (`33%`) | `#121216` (`46%`) | `#34333C` (`32%`) |
-| **Pill** (`pill.png`) | `#08080B` (`67%`) | `#54535E` (`45%`) | `#44434D` (`39%`) | `#121216` (`53%`) | `#383742` (`38%`) |
-| **Pill Disabled** | `#0A0A0C` (`35%`) | `#302F36` (`22%`) | `#242329` (`16%`) | `#141418` (`25%`) | `#242329` (`16%`) |
-
-#### Интерфейсные цвета (RGB / MiniMessage)
-
-| Токен | HEX | Назначение |
-| --- | --- | --- |
-| **Title** | `#F0EFF7` | Заголовок окна (обычно `Bold`, без курсива). |
-| **Text Primary** | `#E6E5F0` | Основной текст карточек, названия пунктов, подписи кнопок. |
-| **Text Muted** | `#8E8D9C` | Вторичные значения, счётчики (`count`), индикатор страниц (`1 / 3`), пустые состояния, названия ключей в тултипе. |
-| **Arrow Active** | `#E6E5EE` | Тинт активных спрайтов-стрелок пагинации. |
-| **Arrow Disabled** | `#5A5964` | Тинт неактивных спрайтов на первой/последней странице. |
-| **Divider Dark** | `#101013` | Верхняя `1 px` линия разделителя (тень шва). |
-| **Divider Light** | `#34333B` | Нижняя `1 px` линия разделителя (блик шва). |
-| **Accent Action (CTA)** | `#6EE7B7` | Мятный акцент для призыва к действию в тултипе (например, `<small>Click to teleport</small>`). |
-| **Brand Gradient** | `#5FFBF1` → `#A855F7` | Фирменный градиент префиксов в чате и системных сообщениях. |
-| **Shadow** | `ShadowColor.none()` | На всех фоновых глифах, иконках и тексте UI тень отключена для плоского современного вида. |
-
----
-
-### 3. Геометрия, сетка и отступы (1 GUI-пиксель)
-
-- **Базовая строка холста:** `ROW = 9 px` (`8 px` высота глифа текста + `1 px` интервал).
-- **9-slice рамка:** `border = 2 px` (угловые пиксели `(0, 0)` прозрачны для визуального скругления).
-- **Горизонтальные отступы типового списка (`PixelListDialog`):**
-  - `OUTER_PAD_X = 9 px` — отступ заголовка и счётчика от краёв панели;
-  - `CARD_INSET_X = 7 px` — отступ карточек, разделителя и пилюль от краёв панели;
-  - `CARD_PAD_X = 5 px` — внутренний горизонтальный отступ внутри карточки;
-  - `ICON_GAP = 5 px` — зазор между левой иконкой `ObjectIcon` (`8 px`) и текстом;
-  - `BADGE_ICON_GAP = 3 px` — зазор между иконкой и текстом правого бейджа;
-  - `COLUMN_GAP = 12 px` — минимальный зазор между левой меткой и правым бейджем;
-  - `HEADER_COUNTER_GAP = 14 px` — минимальный зазор между заголовком и счётчиком.
-- **Вертикальный ритм (`y` в пикселях):**
-  - Шапка (иконка + заголовок + счётчик): `y = 9 px` (`row = 1`);
-  - Разделитель: `y = 19 px` (`#101013`), `y = 20 px` (`#34333B`);
-  - Карточки / пустое состояние: `cardY = 23 + 18 * i`, высота `16 px`, шаг `ROW_STRIDE = 18 px`;
-  - Текст, иконки и `HitArea` внутри карточки `i`: `rowY = 27 + 18 * i` (высота клика `9 px`);
-  - Панель пагинации (если `totalPages > 1`): `pillY = 23 + 18 * count`, `PILL_WIDTH = 22 px`, шеврон `4×7 px` по центру (`x + 9`).
-- **Автоширина:** вычисляется по максимуму из шапки, строк и футера, зажимается в `[minWidth, maxWidth]` (по умолчанию `120..300 px`); лишний текст обрезается многоточием `...` через `FontMetrics.fitWithEllipsis(...)`.
-
----
-
-### 4. Типографика и шрифтовые правила
-
-- **Сброс курсива:** любой локализованный или динамический `Component` приводится к `TextDecoration.ITALIC = false`.
-- **SmallCaps:** в MiniMessage используется тег `<small>...</small>` (поддержка зависит от подключённого `SmallCaps`-резолвера; для кириллицы допустим обычный регистр).
-- **Две модели вертикального выравнивания (`FontMetrics.needsNativeBaseline`):**
-  - **Печатная латиница (`0x20..0x7E`, шрифт `minecraft:default`):** рендерится со смещением `t0..t26` с точностью до `1 px` (с компенсацией `U+E016` `+0.5 px` для жирных глифов с нечётным bold-уширением).
-  - **Не-ASCII (кириллица, SmallCaps), кастомные шрифты и `ObjectIcon`:** автоматически выравниваются к базовой линии `row * 9` (`Math.floorDiv(y + 4, 9) * 9`), чтобы текст и встроенные иконки `8×8 px` стояли в одной ровной строке.
-- **BiDi-изоляция:** все строки оборачиваются в `\u2066...\u2069` (и `\u2068...\u2069` вокруг текстовых прогонов), чтобы смешанный текст и координаты не нарушали курсорную арифметику.
-
----
-
-### 5. Иконография и визуальное поведение
-
-- **Атласы целевого клиента Paper `26.3+` (`ObjectIcon.Atlas`):** предметы передаются из `minecraft:items` (например `minecraft:item/lantern`, `minecraft:item/ender_pearl`), блоки — из `minecraft:blocks` (`minecraft:block/grass_block_side`), интерфейсные иконки — из `minecraft:gui`.
-- **Головы игроков (`ObjectIcon.PlayerHead`):** поддерживаются режимы `SELF`, `NAME`, `UUID`, `BASE64`, `TEXTURE` с флагом второго слоя `hat`.
-- **Удаление белой рамки фокуса:** шейдерный оверлей `FocusOutlineShader` (`gui.fsh` для pack formats `64`, `69`, `75–88`, `97`) отбрасывает `vec4(1.0)` вокруг кликнутого текстового тела диалога.
-- **Сдержанная интерактивность:** при наведении на `HitArea` клиент меняет курсор и показывает тултип. Пиксельные скины не имитируют hover/hold-анимацию; изменение состояния выполняется по клику и перерисовывается через `DialogAfterAction.NONE`.
-
----
-
-## Часть II. Внутренний дизайн (Architecture & Backend)
-
-### 1. Модульная структура и границы ответственности
-
-| Модуль | Назначение | Допустимые зависимости |
-| --- | --- | --- |
-| **`sonar-ui-lib`** | Ядро рендеринга, метрики шрифтов, генератор ресурспака, менеджер сессий, базовые компоненты (`PixelListDialog`). | Только `paper-api` (`compileOnly`). **Запрещены:** DI-фреймворки (`javax.inject`), парсеры конфигов (`Configurate`), код конкретных плагинов. |
-| **`sonar-ui-plugin`** (`SonarUI`) | Единственный владелец рантайма на сервере: хранит активный `DialogPackAssets`, слушает клики, регистрирует `SonarUi` в `ServicesManager`, даёт админ-команды. | `paper-api` (`compileOnly`), `:sonar-ui-lib` (`implementation`, **без релокации**). |
-| **Плагины-потребители** (`Base` и др.) | Бизнес-логика команд, конфигов, локализации и конкретных меню (`HomesDialog`, `WarpsDialog`). | `:sonar-ui-lib` (`compileOnly`), `depend = ["SonarUI"]` в `plugin.yml`. Сериализаторы конфига (напр. `ObjectIconSerializer`) живут внутри плагина, если он релоцирует свои библиотеки. |
-
----
-
-### 2. Основные сервисы и методы (`org.gepron1x.sonarui`)
-
-#### Получение общего API
-```java
-SonarUi ui = SonarUi.requireService(); // или SonarUi.service() -> @Nullable
+dependencies {
+    compileOnly("io.papermc.paper:paper-api:26.3.build.+")
+    compileOnly("org.gepron1x:sonar-ui-lib:1.3.0-SNAPSHOT")
+}
 ```
-- Плагин регистрируется в `Bukkit.getServicesManager()` под интерфейсом `SonarUi`.
-- При использовании Dagger/DI сервис пробрасывается через `@Provides @Singleton`.
 
-#### Построение произвольного диалога (Low-level Canvas API)
-- `PixelCanvas canvas = ui.createCanvas(width, height)` — создаёт холст, привязанный к текущему снимку `DialogPackAssets`.
-- Примитивы рисования:
-  - `canvas.nineSlice(skinKey, x, y, w, h)` — фон панели/карточки/пилюли;
-  - `canvas.bar(x, y, w, rgb)` — горизонтальный цветной `1 px` бар / разделитель;
-  - `canvas.sprite(spriteKey, x, y, tint)` — растровый спрайт с tint-окраской;
-  - `canvas.text(component, x, y, fallbackColor)` — вывод `Component` с поддержкой `ObjectIcon`, `FontMetrics` и автоусечения;
-  - `canvas.hit(x, y, w, h, tooltip, player -> ...)` — регистрация кликабельной зоны.
-- Компиляция и показ:
-  - `Dialog dialog = ui.compile(player, canvas, closeLabel, pluginOwner)`
-  - `player.showDialog(dialog)`
+`plugin.yml`:
 
-#### Типовой списочный диалог (`PixelListDialog`)
-- `ui.listDialog().show(player, model, page)`
-- `PixelListDialog.Options(pageSize, minWidth, maxWidth, requireResourcePackOverride, ownerPlugin)` — конфигурация размеров, пагинации и владельца сессии (`null` для `requireResourcePackOverride` наследует глобальную настройку `SonarUI`).
-- `PixelListDialog.Model(...)` и `PixelListDialog.Entry(icon, label, badgeIcon, badge, tooltip, onClick)`.
+```yaml
+depend: [SonarUI]
+```
 
-#### Типографика и ширина (`FontMetrics` / `VanillaFontWidths`)
-- `ui.fontMetrics().width(component)` — точная ширина в GUI-пикселях (учитывает `default-widths.bin.gz`, bold и `OBJECT_ADVANCE = 8`).
-- `ui.fontMetrics().fitWithEllipsis(component, maxWidth)` — обрезка до ширины бюджета без разрыва `ObjectIcon`.
+Если плагин также самостоятельно работает с ресурспаками через `sonar-packs-api`,
+добавь `softdepend: [SonarPacks]` и следуй отдельному `SONAR_PACKS.md`. Для обычного
+использования SonarUI это не нужно: SonarUI сам регистрирует свой пак в SonarPacks.
 
-#### Ресурспак и расширение ассетов (`DialogPackAssets` / `SonarUi`)
-- Встроенные ключи (`ui.assets().panelSkin()`, `cardSkin()`, `pillSkin()`, `pillDisabledSkin()`, `arrowLeftSprite()`, `arrowRightSprite()`).
-- Регистрация кастомных ассетов сторонними плагинами:
-  - `ui.registerNineSlice(key, bufferedImage, top, left, bottom, right)`
-  - `ui.registerSprite(key, bufferedImage)`
-  - `ui.unregisterCustomAsset(key)`
-- Управление на сервере: `/sonarui pack` (`/sonarui generate`), `/sonarui reload`, `/sonarui info` (право `sonarui.admin`).
-- Асинхронная запись на диск: `DialogPackAssets#exportAsync(Path)` → `ExportResult(path, bytes, sha1Hex, glyphCount, sheetCount)` через `.tmp` + атомарный `Files.move`.
-- Встроенный HTTP-сервер на Javalin для раздачи актуального ресурспака:
-  - `web-server.enabled: true` запускает сервер вместе с плагином; `host`, `port` и `path` задают адрес;
-  - `web-server.public-url` указывается при работе за reverse proxy (например, `https://packs.example.com`);
-  - `GET`/`HEAD <path>` отдают ZIP из памяти, поэтому ответ всегда совпадает с активными ассетами движка; `ETag` и заголовок `X-SonarUI-Pack-Sha1` содержат SHA-1, а `GET /health` используется для health-check;
-  - управление: `/sonarui web`, `/sonarui web start|stop|restart`; URL также показывается в `/sonarui info` и после `/sonarui pack`.
-- Автоматическая отправка ресурспака при подключении:
-  - `pack.send-on-join: true` отправляет пак в `AsyncPlayerConnectionConfigureEvent` (configuration phase) через `ResourcePackRequest` при наличии доступного URL веб-сервера;
-  - `pack.required` делает пак обязательным (отказ клиента завершает подключение), `pack.prompt` задаёт MiniMessage-подсказку, `pack.load-timeout-seconds` ограничивает ожидание;
-  - ожидание завершается terminal-callback'ом Adventure, `PlayerConnectionCloseEvent` или таймаутом; блокируется только async-поток события, но не main thread.
+Javadoc API:
+
+```text
+https://repo.decalium.ru/javadoc/snapshots/org/gepron1x/sonar-ui-lib/1.3.0-SNAPSHOT
+```
 
 ---
 
-### 3. Правила надёжности, безопасности и производительности
-
-1. **Изоляция кликов (Anti-Spoof):** каждый диалог получает одноразовый `sessionId` и `nonce`, сериализованные в SNBT `{s:"...",n:...,a:"..."}` на канале `sonarui:dialog/click`. Устаревшие/поддельные клики молча игнорируются `DialogSessionManager`.
-2. **Очистка по владельцу:** при выключении или перезагрузке зависимого плагина вызывается `ui.sessions().clearOwner(this)` — это сбрасывает только его открытые сессии, не затрагивая окна других плагинов.
-3. **Неблокирующий поток сервера:** экспорт ZIP-архива ресурспака, загрузка данных из БД и телепортация всегда выполняются асинхронно; в основном потоке собираются только лёгкие `Component` и вызывается `player.showDialog(...)`.
-4. **Перелистывание без мерцания:** `PixelDialogCompiler` выставляет `DialogBase.DialogAfterAction.NONE`, поэтому пагинация перерисовывает окно на месте без закрытия диалога, а закрытие перед действием (`sessions.close(player)`) выполняется явно только при клике по итоговой карточке.
-5. **Повторная проверка прав в колбэке:** проверка `player.hasPermission(...)` выполняется не только при открытии меню, но и внутри `onClick` (например, как в `WarpsDialog`), на случай изменения прав пока окно открыто.
----
-
-## Часть III. Расширение Dialog API и интерактивные формы
-
-### 1. `DialogSpec`, `SonarDialog` и нативный footer Paper
-
-- `ui.dialogBuilder()` создаёт fluent-билдер гибридного диалога. В `DialogSpec` задаются
-  `title`, `externalTitle`, `canCloseWithEscape`, `pause`, `afterAction`, `PixelCanvas`,
-  нативные `DialogBody`, входы и тип footer.
-- Обычный пиксельный диалог по умолчанию имеет пустой нативный заголовок: заголовок
-  рисуется на холсте. Для режима без ресурспака задавай `fallbackTitle` и
-  `fallbackBody`; такой вариант не зависит от текстурного ресурспака и использует
-  `DialogAfterAction.CLOSE`.
-- `DialogFooter` покрывает все пять типов Paper: `Notice`, `Confirmation`, `MultiAction`,
-  `DialogList` (через `RegistrySet<Dialog>`) и `ServerLinks`. Кнопки с
-  `DialogActionHandler` получают `DialogClickContext` и значения нативных полей.
-- `DialogRegistry.register(bootstrapContext, key, spec)` предназначен только для статических
-  диалогов: без `PixelCanvas` и без сессионных callback'ов. Регистрация выполняется
-  в `PluginBootstrap#bootstrap(BootstrapContext)` через `RegistryEvents.DIALOG.compose()`.
-
-### 2. Нативные `DialogInput` и типизированные значения
-
-- `DialogInputSpec` описывает текстовое поле, boolean, числовой диапазон и single option.
-  Ширина `0` означает подобрать ширину по `PixelCanvas` (или стандартный размер без холста).
-  Для многострочного поля используй `Text.multiline(maxLines, height)`.
-- `InputKey<T>` — типизированный ключ. Есть чтение текста, boolean и числа, парсеры
-  целого/десятичного текста и числового диапазона, enum-опции, непустой строки и проверки
-  регулярного выражения. `DialogInputSpec.fromEnum(...)` автоматически строит варианты из enum.
-- `DialogValues` — неизменяемый view значений из `DialogResponseView`. При перерисовке
-  он также хранит локальные значения пиксельных контролов; `DialogInputSpec` использует
-  предыдущий ответ как новое начальное значение, поэтому введённый текст и выбор не теряются.
-- Валидатор формы возвращает `Optional<Component>`: пустое значение означает успех,
-  иначе форма перерисовывается и показывает сообщение ошибки. Пользовательские сообщения
-  и подписи передаются как `Component`, чтобы вызывающий плагин мог локализовать их.
-
-### 3. Сессии и обработчики действий
-
-- Новый callback имеет тип `DialogActionHandler` и получает
-  `DialogClickContext(Audience, @Nullable Player, UUID playerId, DialogValues)`.
-  Для обычного игрового соединения доступен `Player`; в configuration phase его нет,
-  используйте переданный `Audience` и UUID.
-- Старые `PixelCanvas.hit(..., Consumer<Player>)` и
-  `DialogSessionManager.activate(..., Consumer<Player>)` оставлены как совместимый API.
-  Для новых callback'ов используйте `PixelCanvas.hitAction(...)` и `activateActions(...)`.
-- `/sonarui demo` показывает эталонные экраны (`list`, `confirm`, `sliders`, `native`,
-  `auction`). Для проверки генератора после новых ассетов выполните `/sonarui pack`.
-- `showAndAwait(PlayerConfigurationConnection, DialogSpec)` возвращает
-  `CompletableFuture<DialogResult>` и завершается по session-backed действию, явному закрытию
-  либо закрытию соединения. `PlayerConnectionCloseEvent` очищает незавершённые сессии. Не
-  блокируй main thread; ожидание, если оно необходимо для `AsyncPlayerConnectionConfigureEvent`,
-  выполняется только в его async-контексте. Для надёжного завершения требуется хотя бы одна
-  session-backed кнопка/HitArea; helper сам выключает закрытие по ESC, так как оно не содержит
-  серверного click payload.
-
-### 4. Пиксельные строки-контролы
-
-- `PixelToggleRow`, `PixelSliderRow`, `PixelCycleRow`/`PixelTabs` и `PixelButtonRow` рисуются на
-  `PixelCanvas` поверх существующих `card`, `pill`, `pill_disabled`, `bar` и tint-спрайтов.
-  `PixelSliderRow` сочетает stepper-pill со стрелками и сегментированную шкалу для прямого
-  клика. Новые интерактивные состояния добавляются через `hitAction`, не через hover/hold-анимации.
-- Все строки следуют ритму `cardY = 23 + 18 * i`, `rowY = 27 + 18 * i`,
-  `CARD_HEIGHT = 16 px`, `HitArea` высотой `9 px`; контрольные значения в callbacks
-  обновляются через `DialogValues.with(...)` и сохраняются при повторной компиляции.
-- Для toggles, checkbox-галочек и slider-knob в атласе предусмотрены
-  `checkSprite()`, `crossSprite()` и `sliderKnobSprite()`. Белые спрайты окрашиваются
-  `TextColor` на холсте, а поверхности остаются в общей палитре Smoked Obsidian.
-- `PixelFormDialog.Builder.canvasHeight(...)` выделяет место для собственных рядов;
-  `pixelContent((canvas, metrics, player, values, rerender) -> ...)` позволяет встроить
-  `PixelToggleRow`/`PixelSliderRow`/`PixelCycleRow` и обновляет состояние без потери
-  введённых native inputs. В plain fallback пиксельный слой заменяется нативным текстом,
-  поэтому fallback-сценариям задавай понятные `message`, `body` и `fallbackBody`.
-
-### 5. Короткие примеры: форма и static Registry
+## 2. Получение сервиса
 
 ```java
-InputKey<Boolean> notifications = InputKey.bool("notifications");
-InputKey<String> name = InputKey.nonBlankText("name");
+SonarUi ui = SonarUi.requireService();
+```
 
-ui.formDialog().builder(Component.text("Profile"))
-        .message(Component.text("Choose a display name and notification setting."))
-        .canvasHeight(84)
-        .input(new DialogInputSpec.Text(InputKey.text("name"), Component.text("Name"),
-                0, true, "", 48, null))
-        .pixelContent((canvas, metrics, player, values, rerender) ->
-                new PixelToggleRow(null, Component.text("Notifications"), notifications, true)
-                        .render(canvas, metrics, 1, 7, 206, player, values, rerender))
-        .validate(values -> values.get(name).isEmpty()
-                ? Optional.of(Component.text("Name is required."))
-                : Optional.empty())
-        .onSubmit(context -> context.audience().sendMessage(
-                Component.text("Saved: " + context.values().get(name).orElse(""))))
+- `SonarUi.service()` возвращает `@Nullable`.
+- `SonarUi.requireService()` бросает исключение, если SonarUI не включён.
+- Сервис регистрируется в `Bukkit.getServicesManager()`, поэтому его можно
+  прокидывать через DI как обычный singleton.
+
+---
+
+## 3. Как работает декларативный UI
+
+```text
+Ui-фабрики → дерево UiNode → UiDocument
+                              ├─ измеряет размеры
+                              ├─ раскладывает элементы
+                              ├─ рисует PixelCanvas
+                              ├─ подключает native inputs
+                              └─ показывает Paper dialog
+```
+
+Плагин описывает **что** должно быть на экране:
+
+```java
+ColumnNode root = Ui.panel()
+        .add(Ui.header(icon, Component.text("Title")))
+        .add(Ui.divider())
+        .add(Ui.text("Some text"));
+
+ui.document()
+        .root(root)
+        .viewer(player)
         .owner(plugin)
         .show(player);
 ```
 
-Статический, не пиксельный диалог можно добавить в реестр в `PluginBootstrap#bootstrap(BootstrapContext)`:
+Не нужно считать координаты, отступы и ширину глифов. Это делает layout engine.
+
+---
+
+## 4. Минимальный диалог
 
 ```java
-DialogSpec rules = DialogSpec.builder()
-        .title(Component.text("Server rules"))
-        .body(DialogBody.plainMessage(Component.text("Be kind to other players.")))
-        .footer(DialogFooter.notice(null))
-        .afterAction(DialogBase.DialogAfterAction.CLOSE)
-        .build();
-DialogRegistry.register(bootstrapContext, Key.key("example", "server_rules"), rules);
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
+import org.gepron1x.sonarui.SonarUi;
+import org.gepron1x.sonarui.icon.ObjectIcon;
+import org.gepron1x.sonarui.layout.ColumnNode;
+import org.gepron1x.sonarui.layout.Palette;
+import org.gepron1x.sonarui.layout.Ui;
+
+public void openProfile(Player player, Plugin plugin, SonarUi ui) {
+    ColumnNode root = Ui.panel();
+    root.add(Ui.header(
+            ObjectIcon.atlas(Key.key("minecraft", "item/player_head")),
+            Component.text("Profile")
+    ));
+    root.add(Ui.divider());
+    root.add(Ui.text("Welcome to the server.").color(Palette.TEXT));
+
+    ui.document()
+            .root(root)
+            .autoWidth(180, 320)
+            .viewer(player)
+            .title(Component.text("Profile"))
+            .owner(plugin)
+            .show(player);
+}
 ```
 
-В Registry helper передавай только статические спецификации: без `PixelCanvas`,
-`DialogActionHandler` и session-backed `Button.close`. Для обычного hybrid-dialog
-используй `ui.dialogBuilder()` и явно определи `fallbackTitle`/`fallbackBody`.
+Что здесь важно:
 
-### 6. Декларативный layout (`org.gepron1x.sonarui.layout`) и защита от обрезания
+- `Ui.panel()` уже задаёт фон панели, внутренние отступы и gap.
+- `Ui.header(...)` создаёт стандартную шапку с иконкой и заголовком.
+- `title(...)` — заголовок fallback-диалога, когда у игрока нет ресурспака.
+- `owner(plugin)` привязывает сессию к плагину и позволяет корректно очищать её
+  при выключении плагина.
+- `viewer(player)` нужен для `ObjectIcon.PlayerHead` и player-dependent контента.
 
-- Для новых меню используй `SonarUi#document()` (`UiDocument`) и фабрику `Ui`
-  (`Ui.panel()`, `Ui.row()`, `Ui.column()`, `Ui.grid(cols)`, `Ui.button(...)`,
-  `Ui.toggle(...)`, `Ui.slider(...)`, `Ui.cycle(...)`, `Ui.paginator(...)`).
-- Обычные меню должны строиться полностью на кастомных кнопках и контролах
-  (`DialogFooter.notice(null)`). Нативные виджеты `Ui.nativeText` / `Ui.nativeSlider` /
-  `Ui.nativeToggle` / `Ui.nativeSelect` используй только тогда, когда нужен ввод текста с
-  клавиатуры или нативный диалог.
-- **Защита от обрезания `ScrollableLayout` в клиенте Minecraft:**
-  1. Клиент `DialogScreen` всегда обрезает `PlainMessage` (`enableScissor`) ровно по нижней
-     границе последнего элемента внутри `ScrollableLayout`.
-  2. Если в `Ui.panel()` есть `NativeInputNode`, `UiDocument` автоматически рассчитывает
-     `bodyHeight`, сдвигает контейнер вниз через negative-ascent шрифты `r0..r240`, гарантирует
-     нижний запас холста минимум `+6 px` под последним вводом и — если футер не задан явно —
-     переключает кнопку закрытия в `DialogFooter.multiAction(..., null)` вместо `Notice`.
-  3. При добавлении собственных кнопок к диалогу с нативными вводами используй
-     `UiDocument.Builder#nativeActions(columns, List.of(...))` (строит `MultiAction` без
-     `exitAction`), чтобы кнопки располагались внутри `ScrollableLayout` с зазором `4 px` под
-     панелью, а сама панель сохраняла симметричный `padding.bottom = 6..9` и целую нижнюю
-     рамку.
-- **Выравнивание текста и переходы «Назад»:**
-  - ASCII-кнопки без `ObjectIcon` центрируются `PixelLayoutEngine` по `y + 4 px` независимо от
-    кратности `9 px`. Кнопки с `ObjectIcon` или кириллицей привязаны к `9 px`-сетке:
-    располагай `16 px`-строки на `y % 9 == 5` (`5, 23, 41, 59, 77, 95, 122, ...`), чтобы
-    отступы сверху и снизу внутри пилюли были одинаковыми (`+4 px`).
-  - Для многостраничных меню передавай `PixelListDialog.Options#withOnClose(...)` и используй
-    `DialogSessionManager#activeSessionId` + `closeIfStill(...)` (уже встроено в
-    `PixelListDialog`, `PixelConfirmDialog`, `PixelFormDialog`), чтобы клик «Назад» плавно
-    открывал предыдущий экран без лишнего `closeDialog()`.
+---
 
+## 5. Фабрики `Ui`
+
+| Фабрика | Результат | Назначение |
+|---|---|---|
+| `Ui.panel()` | `ColumnNode` | стандартная панель с padding и gap `2` |
+| `Ui.card()` | `ColumnNode` | карточка/строка с card-фоном |
+| `Ui.row()` | `RowNode` | горизонтальный flex |
+| `Ui.column()` | `ColumnNode` | вертикальный flex без фона |
+| `Ui.grid(columns)` | `GridNode` | сетка с равными колонками |
+| `Ui.grid(Size...)` | `GridNode` | сетка с явными треками |
+| `Ui.gridAutoFill(minWidth)` | `GridNode` | адаптивная сетка |
+| `Ui.header(icon, title)` | `RowNode` | готовая шапка |
+| `Ui.header(icon, title, right)` | `RowNode` | шапка с правым текстом |
+| `Ui.text(Component)` / `Ui.text(String)` | `TextNode` | текст |
+| `Ui.icon(ObjectIcon)` | `IconNode` | иконка |
+| `Ui.iconText(ObjectIcon, Component)` | `IconTextNode` | иконка + текст |
+| `Ui.sprite(Key)` | `IconNode` | спрайт из ресурспака |
+| `Ui.spriteText(Key, Component)` | `IconTextNode` | спрайт + текст |
+| `Ui.divider()` | `DividerNode` | стандартный разделитель |
+| `Ui.bar(rgb, height)` | `DividerNode` | цветной бар |
+| `Ui.spacer()` / `Ui.spacer(Size)` | `SpacerNode` | распорка |
+| `Ui.button(Component)` | `ButtonNode` | кнопка-пилюля |
+| `Ui.button(ObjectIcon, Component)` | `ButtonNode` | кнопка с иконкой |
+| `Ui.button(Key, Component)` | `ButtonNode` | кнопка со спрайтом |
+| `Ui.toggle(InputKey<Boolean>, label, initial)` | `ToggleNode` | переключатель |
+| `Ui.slider(InputKey<Float>, label, min, max, step, initial)` | `SliderNode` | слайдер |
+| `Ui.cycle(InputKey<String>, options, initialId)` | `CycleNode` | переключатель вариантов |
+| `Ui.paginator(page, totalPages)` | `PaginatorNode` | пагинация |
+| `Ui.nativeText(...)`, `Ui.nativeToggle(...)`, `Ui.nativeSlider(...)`, `Ui.nativeSelect(...)` | `NativeInputNode` | нативные поля Paper |
+
+---
+
+## 6. Размеры, отступы и выравнивание
+
+### `Size`
+
+```java
+Size.px(120)          // фиксированные пиксели
+Size.fill()           // 100% доступной ширины/высоты
+Size.percent(50)      // 50%
+Size.fr(1)            // доля свободного места
+Size.auto()           // по содержимому
+Size.auto(80, 240)    // по содержимому в пределах min..max
+Size.rows(3)          // 3 * 9 px
+```
+
+Пример:
+
+```java
+Ui.row()
+        .width(Size.fill())
+        .height(Size.px(16))
+        .gap(5)
+        .alignItems(Align.CENTER)
+        .justify(Justify.SPACE_BETWEEN);
+```
+
+### `Insets`
+
+```java
+Insets.NONE
+Insets.all(4)
+Insets.symmetric(2, 6)      // vertical, horizontal
+Insets.of(4, 5, 4, 5)       // top, right, bottom, left
+Insets.panel()              // стандартные отступы панели
+Insets.card()               // стандартные отступы карточки
+```
+
+### Стилизация любого `UiNode`
+
+`ColumnNode`, `RowNode`, `GridNode`, `TextNode`, `ButtonNode`, `ToggleNode` и
+остальные наследуют fluent-методы:
+
+```java
+node.width(Size.fill())
+        .height(16)
+        .padding(Insets.card())
+        .margin(0, 2)
+        .alignSelf(Align.CENTER)
+        .colSpan(2)
+        .rowSpan(1)
+        .surface(Surface.CARD)
+        .tooltip(Component.text("Hint"))
+        .onClick(context -> { ... });
+```
+
+Не используй `margin`/`padding`/`width` как замену нормальной структуры
+`panel → row → card`: сначала выбирай правильный контейнер, потом корректируй.
+
+---
+
+## 7. Текст, иконки и карточки
+
+```java
+root.add(Ui.text("Primary text").color(Palette.TEXT));
+root.add(Ui.text("Muted text").color(Palette.MUTED));
+root.add(Ui.text("Bold").bold(true));
+```
+
+`TextNode` автоматически обрезает слишком длинный текст многоточием. Не вызывай
+`FontMetrics.fitWithEllipsis(...)` вручную — это нужно только низкоуровневому canvas.
+
+Иконки:
+
+```java
+// Ванильный предмет/блок
+ObjectIcon atlas = ObjectIcon.atlas(Key.key("minecraft", "item/compass"));
+
+// Голова игрока
+ObjectIcon head = ObjectIcon.selfHead();
+ObjectIcon other = ObjectIcon.playerUuid(uuid);
+
+// Спрайт из ресурспака
+Key sprite = Key.key("myplugin", "ui/coin");
+```
+
+Карточка со строкой:
+
+```java
+RowNode row = Ui.row()
+        .width(Size.fill())
+        .justify(Justify.SPACE_BETWEEN)
+        .alignItems(Align.CENTER);
+
+row.add(Ui.iconText(atlas, Component.text("Compass")).color(Palette.TEXT));
+row.add(Ui.text("x1").color(Palette.MUTED));
+
+root.add(Ui.card().add(row).onClick(context -> {
+    Player player = context.player();
+    if (player != null) {
+        player.sendMessage(Component.text("Clicked"));
+    }
+}));
+```
+
+Для правого бейджа используй `Ui.row()` с `Justify.SPACE_BETWEEN`, а не
+абсолютное позиционирование.
+
+---
+
+## 8. Кнопки
+
+```java
+Ui.button(Component.text("Save"))
+        .accent()
+        .onClick(context -> save(context));
+
+Ui.button(ObjectIcon.atlas(Key.key("minecraft", "item/barrier")), Component.text("Cancel"))
+        .danger()
+        .onClick(context -> context.audience().closeDialog());
+
+Ui.button(Component.text("Disabled"))
+        .disabled(true);
+```
+
+Методы:
+
+- `.icon(ObjectIcon)` или `.sprite(Key)` — левая иконка;
+- `.color(TextColor)`, `.accent()`, `.danger()`;
+- `.bold(true)`;
+- `.disabled(true)` — переключает disabled-скин;
+- `.gap(px)` — расстояние между иконкой и текстом;
+- `.align(Align)` — выравнивание содержимого;
+- `.onClick(DialogActionHandler)` — клик.
+
+Не рисуй кнопку как `card` + `text` вручную. Для кнопок есть `ButtonNode`.
+
+---
+
+## 9. `InputKey` и `DialogValues`
+
+`InputKey<T>` — типизированный ключ значения. Один и тот же ключ используется
+в контроле и при чтении результата.
+
+```java
+private static final InputKey<Boolean> SOUNDS = InputKey.bool("sounds");
+private static final InputKey<Float> VOLUME = InputKey.number("volume");
+private static final InputKey<String> MODE = InputKey.option("mode");
+```
+
+Популярные фабрики:
+
+```java
+InputKey.text("name")
+InputKey.nonBlankText("name")
+InputKey.bool("enabled")
+InputKey.number("amount")
+InputKey.numberRange("amount", 1, 100)
+InputKey.integerNumber("count")
+InputKey.decimalNumber("price")
+InputKey.integerText("count")
+InputKey.decimalText("price")
+InputKey.option("mode")
+InputKey.enumOption("mode", MyEnum.class)
+InputKey.regexText("code", Pattern.compile("[A-Z0-9]{6}"))
+InputKey.mappedOption("id", mapper)
+```
+
+`DialogValues` — immutable-снимок значений:
+
+```java
+DialogValues values = context.values();
+
+boolean sounds = values.get(SOUNDS).orElse(true);
+float volume = values.get(VOLUME).orElse(45f);
+String mode = values.require(MODE);
+```
+
+При перерисовке передавай текущие значения в документ:
+
+```java
+ui.document()
+        .values(context.values())
+        .show(player);
+```
+
+Так нативные поля и пиксельные контролы сохраняют введённые значения.
+
+---
+
+## 10. Действия и контекст клика
+
+```java
+.onClick(context -> {
+    Audience audience = context.audience();
+    Player player = context.player();     // null в configuration phase
+    UUID playerId = context.playerId();
+    DialogValues values = context.values();
+});
+```
+
+Правила:
+
+- проверяй права внутри обработчика, а не только при открытии меню;
+- не храни `Player` в статике — бери его из контекста;
+- для закрытия используй `context.audience().closeDialog()`;
+- после изменения состояния пересобери документ, а не пытайся менять уже
+  скомпилированный dialog вручную.
+
+---
+
+## 11. Экран с пагинацией
+
+```java
+private static final int PAGE_SIZE = 6;
+
+private void openWarps(Player player, int requestedPage, DialogValues values) {
+    int totalPages = Math.max(1, (warps.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+    int page = Math.clamp(requestedPage, 0, totalPages - 1);
+
+    ColumnNode root = Ui.panel();
+    root.add(Ui.header(
+            ObjectIcon.atlas(Key.key("minecraft", "item/compass")),
+            Component.text("Warps"),
+            Component.text((page + 1) + " / " + totalPages)
+    ));
+    root.add(Ui.divider());
+
+    int from = Math.min(page * PAGE_SIZE, warps.size());
+    int to = Math.min(from + PAGE_SIZE, warps.size());
+
+    if (from == to) {
+        root.add(Ui.text("No warps available").color(Palette.MUTED));
+    }
+
+    for (Warp warp : warps.subList(from, to)) {
+        RowNode row = Ui.row()
+                .width(Size.fill())
+                .justify(Justify.SPACE_BETWEEN)
+                .alignItems(Align.CENTER);
+
+        row.add(Ui.iconText(
+                ObjectIcon.atlas(Key.key("minecraft", "item/ender_pearl")),
+                Component.text(warp.name())
+        ).color(Palette.TEXT));
+        row.add(Ui.text(warp.world()).color(Palette.MUTED));
+
+        root.add(Ui.card()
+                .add(row)
+                .onClick(context -> {
+                    Player target = context.player();
+                    if (target == null || !target.hasPermission("warps.use")) {
+                        return;
+                    }
+                    target.teleport(warp.location());
+                    context.audience().closeDialog();
+                }));
+    }
+
+    if (totalPages > 1) {
+        root.add(Ui.paginator(page, totalPages)
+                .onPageChange((context, targetPage) ->
+                        openWarps(player, targetPage, context.values())));
+    }
+
+    ui.document()
+            .root(root)
+            .autoWidth(200, 360)
+            .viewer(player)
+            .values(values)
+            .title(Component.text("Warps"))
+            .fallbackBody(DialogBody.plainMessage(
+                    Component.text("Open this menu with the server resource pack installed.")
+            ))
+            .owner(plugin)
+            .show(player);
+}
+```
+
+Ключевые моменты:
+
+- `page` хранится в аргументе метода, а не в статическом состоянии;
+- `context.values()` переносит значения контролов на следующую страницу;
+- `onPageChange` пересобирает документ, а не закрывает его;
+- для необязательных элементов используй `addIf(condition, () -> node)`;
+- `owner(plugin)` обязателен для корректной очистки сессий.
+
+---
+
+## 12. Toggle, slider и cycle
+
+```java
+private static final InputKey<Boolean> SOUNDS = InputKey.bool("sounds");
+private static final InputKey<Float> VOLUME = InputKey.number("volume");
+private static final InputKey<String> MODE = InputKey.option("mode");
+
+private void openSettings(Player player, DialogValues values) {
+    // Первый вызов: openSettings(player, DialogValues.empty());
+    ColumnNode root = Ui.panel();
+    root.add(Ui.header(
+            ObjectIcon.atlas(Key.key("minecraft", "item/redstone")),
+            Component.text("Settings")
+    ));
+    root.add(Ui.divider());
+
+    root.add(Ui.toggle(SOUNDS, Component.text("Sounds"), true)
+            .onChange(context -> openSettings(player, context.values())));
+
+    root.add(Ui.slider(VOLUME, Component.text("Volume"), 0f, 100f, 5f, 45f)
+            .valueLabel(value -> Component.text(Math.round(value) + "%"))
+            .onChange(context -> openSettings(player, context.values())));
+
+    root.add(Ui.cycle(MODE, List.of(
+            new PixelCycleRow.Option("low", Component.text("Low")),
+            new PixelCycleRow.Option("medium", Component.text("Medium")),
+            new PixelCycleRow.Option("high", Component.text("High"))
+    ), "medium")
+            .onChange(context -> openSettings(player, context.values())));
+
+    ui.document()
+            .root(root)
+            .autoWidth(200, 340)
+            .viewer(player)
+            .values(values)
+            .title(Component.text("Settings"))
+            .owner(plugin)
+            .show(player);
+}
+```
+
+`onChange` получает контекст, в котором `values()` уже содержит новое значение
+контрола. Поэтому достаточно пересобрать документ с этими значениями.
+
+---
+
+## 13. Сетки
+
+```java
+GridNode grid = Ui.grid(2)
+        .gap(2)
+        .add(card("First"))
+        .add(card("Second"))
+        .add(card("Third"))
+        .add(card("Fourth"));
+
+// Адаптивная сетка под ширину панели
+GridNode adaptive = Ui.gridAutoFill(120).gap(2).add(cards);
+
+// Ячейка на две колонки
+grid.cell(2, 1, Ui.text("Wide row").color(Palette.MUTED));
+```
+
+`GridNode` хорошо подходит для каталогов, карточек предметов и плиточных меню.
+Для обычных списков чаще достаточно `ColumnNode` + `Ui.card()`.
+
+---
+
+## 14. Нативные поля Paper
+
+Для ввода с клавиатуры используй `NativeInputNode`, а не самодельный текстовый
+ввод:
+
+```java
+private static final InputKey<String> NAME = InputKey.nonBlankText("name");
+private static final InputKey<Float> PRICE = InputKey.numberRange("price", 1f, 1_000_000f);
+
+ColumnNode root = Ui.panel();
+root.add(Ui.header(icon, Component.text("Create lot")));
+root.add(Ui.nativeText(NAME, Component.text("Name")));
+root.add(Ui.nativeSlider(PRICE, Component.text("Price"), 1f, 1_000_000f, 100f, 100f));
+
+ui.document()
+        .root(root)
+        .owner(plugin)
+        .nativeActions(1, List.of(
+                DialogFooter.Button.action(Component.text("Create"), context -> {
+                    String name = context.values().require(NAME);
+                    float price = context.values().require(PRICE);
+                    createLot(context, name, price);
+                }),
+                DialogFooter.Button.close(Component.text("Cancel"))
+        ))
+        .show(player);
+```
+
+Важно:
+
+- `UiDocument` сам находит `NativeInputNode` в дереве, резервирует высоту и
+  подключает inputs к `DialogSpec`;
+- при наличии native inputs и отсутствии явного footer документ автоматически
+  добавляет кнопку закрытия через `MultiAction`;
+- если нужны свои submit/cancel кнопки, используй
+  `nativeActions(columns, List.of(...))`, а не обычный `footer(...)`;
+- `fallbackBody` стоит заполнять: без ресурспака нативные поля останутся, а
+  пиксельный слой будет заменён fallback-телом.
+
+---
+
+## 15. Заголовок, footer и fallback
+
+Основные опции `UiDocument.Builder`:
+
+```java
+ui.document()
+        .root(root)
+        .title(Component.text("Fallback title"))     // заголовок без ресурспака
+        .externalTitle(Component.text("Window title"))
+        .fallbackBody(DialogBody.plainMessage(Component.text("...")))
+        .body(DialogBody.plainMessage(Component.text("Дополнительный body")))
+        .input(DialogInputSpec.text(InputKey.text("x"), Component.text("X")))
+        .closeLabel(Component.text("Close"))
+        .footer(DialogFooter.notice(null))
+        .canCloseWithEscape(true)
+        .pause(false)
+        .afterAction(DialogBase.DialogAfterAction.NONE)
+        .owner(plugin)
+        .show(player);
+```
+
+Правила:
+
+- `title(...)` — fallback-заголовок, а не заголовок пиксельной панели.
+  Заголовок на панели рисуй через `Ui.header(...)`.
+- Обычный пиксельный экран по умолчанию получает нативную кнопку закрытия.
+- Если весь footer нарисован пиксельными кнопками, отключи нативный footer:
+  `.footer(DialogFooter.notice(null))` и добавь свою кнопку закрытия.
+- `afterAction` по умолчанию `NONE` — это нужно для перерисовки без закрытия.
+- `DialogFooter` поддерживает `notice`, `confirmation`, `multiAction`, `dialogList`
+  и `serverLinks`; для декларативных экранов обычно достаточно `notice` или
+  `nativeActions`.
+- `fallbackBody`/`title` обязательны, если меню должно быть понятным без
+  ресурспака.
+- `DialogRegistry` — только для статических диалогов без canvas и session-кнопок.
+
+---
+
+## 16. Ресурспак и кастомные ассеты
+
+SonarUI сам генерирует пак и (при установленном SonarPacks) регистрирует его
+в центральном SonarPacks. **Не отправляй `ResourcePackRequest` и не поднимай
+свой HTTP-сервер в плагине-потребителе.**
+
+Для стандартных иконок используй атласы Minecraft:
+
+```java
+ObjectIcon.atlas(Key.key("minecraft", "item/compass"))
+ObjectIcon.atlas(Key.key("minecraft", "block/grass_block_side"))
+```
+
+Для собственных спрайтов/панелей:
+
+```java
+ui.registerSprite(Key.key("myplugin", "ui/coin"), coinImage);
+ui.registerNineSlice(Key.key("myplugin", "ui/custom_panel"), image, 2, 2, 2, 2);
+```
+
+После регистрации ассетов пересобери пак:
+
+```text
+/sonarui pack
+```
+
+или перезагрузи конфигурацию:
+
+```text
+/sonarui reload
+```
+
+Используй зарегистрированный ключ в декларативном дереве:
+
+```java
+root.add(Ui.spriteText(Key.key("myplugin", "ui/coin"), Component.text("100")));
+```
+
+Не хардкодь пути к текстурам и не меняй `Panel`/`Card` вручную, если достаточно
+`Ui.panel()` / `Ui.card()`.
+
+---
+
+## 17. Жизненный цикл и потоки
+
+- Собирай и показывай документ в main thread.
+- Данные из БД/файлов загружай асинхронно, затем возвращайся в main thread:
+
+```java
+CompletableFuture.supplyAsync(() -> repository.load(player.getUniqueId()))
+        .thenAccept(data -> Bukkit.getScheduler().runTask(plugin, () -> {
+            if (player.isOnline()) {
+                openMenu(player, data);
+            }
+        }));
+```
+
+- Передавай `owner(plugin)` в `UiDocument`, чтобы библиотека корректно
+  очищала сессии плагина.
+- При выключении плагина не нужно вручную закрывать все диалоги, но можно
+  вызвать `ui.sessions().clearOwner(plugin)`.
+- Не блокируй main thread ожиданием ответа игрока.
+- Не вызывай UI-код из async-потока без перехода в main thread.
+
+---
+
+## 18. Частые ошибки
+
+| Ошибка | Как правильно |
+|---|---|
+| Рисовать панель через `PixelCanvas` и координаты | `Ui.panel()` / `Ui.card()` |
+| Вручную считать отступы и ширину текста | `Size`, `Insets`, `TextNode` |
+| Использовать `PixelListDialog` для нового меню | `UiDocument` + `Ui.paginator` |
+| Делать кнопку из `Ui.card().add(Ui.text(...))` | `Ui.button(...)` |
+| Хранить `Player` в статическом поле | `DialogClickContext#player()` |
+| Не проверять права в обработчике | повторная проверка в `onClick` |
+| Отправлять ресурспак вручную | SonarUI + SonarPacks |
+| Шейдить `sonar-ui-lib` | `compileOnly` + `depend: [SonarUI]` |
+| Менять уже показанный dialog вручную | пересобрать `UiDocument` |
+| Забыть `owner(plugin)` | сессии не очистятся корректно |
+
+---
+
+## 19. Чеклист нового экрана
+
+1. Получен `SonarUi` через `requireService()`.
+2. Корень собран из `Ui.panel()`/`Ui.column()`.
+3. Заголовок — через `Ui.header(...)`.
+4. Список — `Ui.card()` + `Ui.row()`, без ручных координат.
+5. Интерактив — `ButtonNode`, `ToggleNode`, `SliderNode`, `CycleNode`.
+6. Значения — через `InputKey`/`DialogValues`.
+7. Пагинация — `Ui.paginator(...)` и пересборка с `context.values()`.
+8. Для ввода с клавиатуры — `Ui.nativeText(...)` и `nativeActions(...)`.
+9. Передан `viewer(player)` и `owner(plugin)`.
+10. Заданы `title` и `fallbackBody` для работы без ресурспака.
+11. Права перепроверяются внутри `onClick`.
+12. Нет ручных `x/y`, `PixelCanvas` и `sendResourcePacks`.
