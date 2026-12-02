@@ -28,6 +28,7 @@
 Спрашивай только то, что меняет архитектуру:
 
 - **GUI** — нужны ли меню и экраны (`decalium-std-gui`)?
+- **Ресурспак** — нужны ли свои текстуры, шрифты или звуки (SonarPacks)?
 - **База данных** — данные должны переживать рестарт и быть общими для сервера
   (Hikari + JDBI + Flyway, `decalium-std-database`) или хватит YAML и памяти?
 - **Конфиги** — нужны ли админские настройки в YAML (`@ConfigSerializable`)?
@@ -58,6 +59,7 @@
 | `decalium-std-paper` | нужны предметы, слушатели, ввод в чате | `ItemBuilder`, `Listeners`, `Conversation` |
 | Hikari + JDBI + Flyway + `decalium-std-database` | данные живут в БД | DAO, миграции, `Database` |
 | `decalium-std-gui` | есть меню | `Gui`/`Menu` + `GuiListener.install(plugin)` |
+| SonarPacks (ресурспаки) | нужны свои текстуры, шрифты, звуки, модели | `sonar-packs-api` (`compileOnly`) + `softDepend` |
 | Vault / LuckPerms / PlaceholderAPI | нужна интеграция | только `compileOnly` |
 | InventoryGUI | только legacy-меню существующего проекта | в новых экранах не использовать |
 
@@ -151,10 +153,11 @@ implementation("ru.decalium:decalium-std-gui:$std")
 ├── gui/                       # Menu-классы на decalium-std-gui
 ├── listener/                  # Bukkit Listener'ы
 ├── task/                      # Runnable-задачи планировщика
+├── pack/                      # SonarPacks: регистрация ресурспака (опционально)
 └── util/                      # небольшие stateless-утилиты
 ```
 
-Пакеты `config/`, `sql/`, `gui/`, `command/`, `task/` появляются, только когда
+Пакеты `config/`, `sql/`, `gui/`, `command/`, `task/`, `pack/` появляются, только когда
 в проекте есть соответствующая подсистема: без БД нет `sql/`, без меню — `gui/`.
 
 Загрузку локалей не выноси в собственный `i18n/`: используй
@@ -536,7 +539,46 @@ gui.open(player);
 
 ---
 
-## 10. Слушатели и задачи
+## 10. Ресурспаки (опционально)
+
+Ресурспак нужен, только если плагин отдаёт клиенту свои текстуры, шрифты, звуки или
+модели. Плагину без кастомных ассетов пак не нужен — не подключай его «на всякий случай».
+
+Доставку паков на сервере делает **SonarPacks** (`org.gepron1x:sonar-packs-api`
+`1.0.0-SNAPSHOT`): не поднимай собственный HTTP-сервер для пака и не отправляй
+`ResourcePackRequest` вручную. Полный контракт — в отдельном промпте `SONAR_PACKS.md`;
+ниже — то, что нужно помнить при обычной интеграции.
+
+- API — только `compileOnly` и **не шейдится**: SonarPacks держит эти классы в рантайме,
+  а сервис в `ServicesManager` должен быть тем же самым классом.
+- В `plugin.yml` — `softDepend = listOf("SonarPacks")` (через блок `bukkit { }`),
+  чтобы плагин включался после SonarPacks и не падал без него. `depend` — только если
+  без пака плагин бесполезен.
+- Сервис берётся в `onEnable()`: `SonarPacks.service()` может вернуть `null` — логируй
+  `warn` и работай без пака. В `onLoad()` паки не регистрируй.
+- Пак — распакованная папка `src/main/resources/resourcepack/` с `pack.mcmeta`
+  **в корне**; регистрация через
+  `ResourcePackContent.resourceDirectory(plugin, "resourcepack")`.
+- Регистрация — в `onEnable()`; `unregister()` нужен при перезагрузке плагина,
+  при обычном `onDisable()` регистрации снимает сам SonarPacks.
+- Пересборка пака — `registration.update(content)`, а не повторный `register(...)`.
+- `id` — `Key.key("<plugin>", "<pack>")` с неймспейсом плагина; `priority`, `required`
+  и `prompt` задавай осознанно, `prompt` локализуй.
+- `condition` в configuration phase не получает `player()` и права — не строй на нём
+  отбор игроков.
+- `register(...)` синхронный (читает и валидирует ZIP), `update(...)` — асинхронный;
+  большие паки — через `registerAsync(...)`. В главном потоке никаких `.get()`/`.join()`.
+- URL пака — только из `registration.artifact().uri()`; адрес не хардкодь.
+- Код — в отдельный пакет `pack/` (`UiPackRegistrar`), а не в `onEnable()` и команды;
+  с Dagger — `@Singleton`, регистрация после сборки компонента.
+
+Если пак не применяется у игрока, проверяй по порядку: `server.enabled` у SonarPacks
+и доступность URL снаружи, `/sonarpacks list`, `/sonarpacks url <id>`,
+`/sonarpacks info <player>`, `pack_format` в `pack.mcmeta`.
+
+---
+
+## 11. Слушатели и задачи
 
 - Слушатели — `final`, `@Singleton`, реализуют `Listener`; регистрируй через
   `ru.decalium.std.paper.listener.Listeners`, а не `PluginManager` вручную.
@@ -548,13 +590,13 @@ gui.open(player);
 
 ---
 
-## 11. Локализация и тексты
+## 12. Локализация и тексты
 
 Используй **`ru.decalium.std.adventure.i18n.LocalizationLoader`** из
 `decalium-std-adventure` `1.2.3-SNAPSHOT`. Не копируй его к себе и не пиши
 собственный загрузчик/`OrderedProperties`/`RelaxedPropertiesWriter`.
 
-### 11.1 Файлы и ключи
+### 12.1 Файлы и ключи
 
 - Весь игровой текст — через `Component.translatable("clans.key", args)`.
   Никаких захардкоженных русских/английских строк в командах, GUI и сервисах.
@@ -569,7 +611,7 @@ gui.open(player);
 - Приоритет при дублях locale: каноническое имя (`messages-en_US.properties`)
   выигрывает у `messages-en-us.properties`; конфликт уходит в warning-handler.
 
-### 11.2 Загрузка
+### 12.2 Загрузка
 
 ```java
 @Provides
@@ -608,7 +650,7 @@ static MiniMessageTranslationStore provideTranslationStore(LocalizationLoader lo
 - `LocaleMerger`, `LocaleFile`, `OrderedProperties` — внутренние классы библиотеки,
   не используй их напрямую.
 
-### 11.3 Плейсхолдеры и ошибки
+### 12.3 Плейсхолдеры и ошибки
 
 - Плейсхолдеры — `Argument.string(...)`, `Argument.component(...)`,
   `Argument.tagResolver(...)`; для сложных объектов — `TagResolvers`.
@@ -628,7 +670,7 @@ public final class NotInClanException extends ClanException {
 
 ---
 
-## 12. decalium-std: используй, а не переписывай
+## 13. decalium-std: используй, а не переписывай
 
 Перед тем как писать утилиту, проверь, нет ли её в std.
 
@@ -673,7 +715,7 @@ public final class NotInClanException extends ClanException {
 
 ---
 
-## 13. Стиль кода и нейминг
+## 14. Стиль кода и нейминг
 
 ### Форматирование
 
@@ -716,7 +758,7 @@ public final class NotInClanException extends ClanException {
 
 ---
 
-## 14. KISS
+## 15. KISS
 
 - Сначала самое простое решение, которое работает. Абстракция — только при доказанной
   необходимости (второй implementation, граница `api/impl`, тестируемость).
@@ -736,7 +778,7 @@ public final class NotInClanException extends ClanException {
 
 ---
 
-## 15. Обработка ошибок
+## 16. Обработка ошибок
 
 - Ожидаемые доменные ошибки — исключения-наследники `ClanException` с ключом перевода.
 - Не логируй ожидаемые ошибки (недостаточно денег, нет клана) как `error`.
@@ -748,7 +790,7 @@ public final class NotInClanException extends ClanException {
 
 ---
 
-## 16. Сборка и проверка
+## 17. Сборка и проверка
 
 Перед завершением задачи:
 
@@ -766,8 +808,10 @@ public final class NotInClanException extends ClanException {
 11. Нет мёртвого кода, неиспользуемых импортов и `TODO` без задачи.
 12. В `build.gradle.kts` нет зависимостей «на всякий случай»: БД, GUI, DI, Vault,
     PAPI и прочие опциональные модули подключены только под реальные фичи.
+13. Если есть ресурспак: `pack.mcmeta` в корне `resourcepack/`, `sonar-packs-api`
+    не зашейден, в `plugin.yml` есть `softDepend: [SonarPacks]`.
 
-### 16.1 Миграция проекта на decalium-std 1.2.3-SNAPSHOT
+### 17.1 Миграция проекта на decalium-std 1.2.3-SNAPSHOT
 
 1. Добавь `https://repo.decalium.ru/snapshots/` и подними **все** модули std
    до `1.2.3-SNAPSHOT`.
@@ -783,7 +827,7 @@ public final class NotInClanException extends ClanException {
 
 ---
 
-## 17. Мини-примеры
+## 18. Мини-примеры
 
 ### Сервис
 
@@ -920,7 +964,7 @@ public final class ClanMembersMenu implements Menu {
 
 ---
 
-## 18. Запрещено
+## 19. Запрещено
 
 - Мутировать домен: сеттеры, `clan.setLevel(...)`, изменение коллекций на месте.
 - Ходить в БД из команд, GUI и слушателей напрямую.
@@ -929,6 +973,8 @@ public final class ClanMembersMenu implements Menu {
 - Писать `config.getString("path")` вместо `@ConfigSerializable`.
 - Добавлять зависимость без необходимости и без relocation.
 - Тянуть БД, GUI, DI или конфиги в задачу, которой они не нужны.
+- Шейдить `sonar-packs-api` или поднимать свой HTTP-сервер для пака.
+- Слать `ResourcePackRequest` вручную, если пак уже зарегистрирован в SonarPacks.
 - Дублировать функциональность decalium-std, в том числе писать свой i18n-loader.
 - Писать новые меню на InventoryGUI вместо `decalium-std-gui`.
 - Вызывать `Gui.open/close/draw` не из main thread или мутировать `ItemStack` из `GuiItem`.
