@@ -810,6 +810,8 @@ public final class NotInClanException extends ClanException {
     PAPI и прочие опциональные модули подключены только под реальные фичи.
 13. Если есть ресурспак: `pack.mcmeta` в корне `resourcepack/`, `sonar-packs-api`
     не зашейден, в `plugin.yml` есть `softDepend: [SonarPacks]`.
+14. Если в проекте есть `.github/workflows`, он собирается на той же JDK и не сломан
+    правками `build.gradle.kts` (см. §17.2).
 
 ### 17.1 Миграция проекта на decalium-std 1.2.3-SNAPSHOT
 
@@ -824,6 +826,140 @@ public final class NotInClanException extends ClanException {
    без отдельной задачи.
 6. Проверь relocation `ru.decalium.std` и собери проект с
    `--refresh-dependencies`.
+
+### 17.2 GitHub Actions: сборка и публикация
+
+CI нужен почти всегда, но публикация в maven-репозиторий и деплой на сервер —
+**опциональные** шаги: включай их, только если у проекта есть свой репозиторий
+артефактов и тестовый сервер. Один workflow — `.github/workflows/build.yml`,
+имя файла по смыслу (`build.yml`, `ci.yml`).
+
+Минимальный вариант: собрать на каждый push/PR и отдать jar артефактом.
+
+```yaml
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: Build
+        run: ./gradlew build --stacktrace
+
+      - name: Read project version
+        id: version
+        run: |
+          version=$(./gradlew -q properties | sed -n 's/^version: //p' | head -n1)
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyPlugin-${{ steps.version.outputs.value }}
+          path: build/libs/MyPlugin-*.jar
+          if-no-files-found: error
+```
+
+Правила:
+
+- JDK в CI — та же, что в `toolchain`/`options.release` (25, `temurin`); на дефолтный
+  JDK раннера не рассчитывай.
+- `cache: gradle` у `setup-java` уже кэширует `~/.gradle` по хешу файлов сборки;
+  отдельный `actions/cache` для Gradle не нужен.
+- `gradlew` и `gradle/wrapper/*` коммитятся в репозиторий. Если `./gradlew` падает
+  с `Permission denied`, поставь бит исполнения:
+  `git update-index --chmod=+x gradlew`.
+- `permissions: contents: read` — минимум. Расширяй точечно (`contents: write` для
+  релизов, `packages: write` для GHCR), а не `write-all`.
+- Версия — из Gradle (`version = "x"` в `build.gradle.kts`), а не хардкод в workflow.
+  Если версия приходит из `gradle.properties` или плагина, поправь парсинг.
+- Артефакт — тот же jar, что уедет на сервер: путь под свой модуль (`build/libs/*.jar`),
+  `if-no-files-found: error`, чтобы зелёный билд не скрывал пустой output.
+- `--stacktrace` (в коротких CI-джобах ещё `--no-daemon`) — чтобы падение было читаемым.
+- Метка версии в имени артефакта — через `id` + `$GITHUB_OUTPUT`, а не `date`/`run_id`.
+
+Публикация в maven-репозиторий (опционально):
+
+```yaml
+      - name: Publish snapshot
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          REPO_USER: ${{ secrets.REPO_USER }}
+          REPO_TOKEN: ${{ secrets.REPO_TOKEN }}
+        run: ./gradlew publish --stacktrace
+```
+
+- Публикуй только с основной/защищённой ветки и только снапшоты: добавь
+  `endsWith(steps.version.outputs.value, '-SNAPSHOT')` в `if`, иначе случайный push
+  перезапишет релиз.
+- Креды — только из `secrets` и только через окружение:
+
+```kotlin
+publishing {
+    repositories {
+        maven {
+            url = uri("https://repo.example.com/snapshots")
+            credentials {
+                username = System.getenv("REPO_USER")
+                password = System.getenv("REPO_TOKEN")
+            }
+        }
+    }
+}
+```
+
+- Секреты не печатай в лог (`echo`, `--info` с кредами в URL): маскировка не заменяет
+  гигиену.
+- На `pull_request` публикацию не запускай: секретов из форков нет, а PR не должен
+  уметь писать в репозиторий.
+
+Деплой на тестовый сервер (опционально):
+
+```yaml
+      - name: Deploy to test server
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: gepron1x/pterodactyl-deploy@v1
+        with:
+          panel-url: ${{ secrets.PTERODACTYL_URL }}
+          api-key: ${{ secrets.PTERODACTYL_API_KEY }}
+          server-id: ${{ secrets.PTERODACTYL_SERVER_ID }}
+          file: build/libs/MyPlugin-*.jar
+          plugin-name: MyPlugin
+          target: auto
+```
+
+- Деплой — только со своей ветки (`dev`), не с `master` и не на PR.
+- Всё, что является адресом или ключом (панель, id сервера), — в `secrets`.
+- Не пересобирай jar ради деплоя: бери артефакт после `build` в том же job.
+
+Мелочи, которые экономят время:
+
+- `concurrency` отменяет устаревшие прогоны на той же ветке:
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+- `workflow_dispatch` — кнопка запуска вручную, удобно для повторного деплоя без коммита.
+- Релиз по тегу — отдельный workflow на `push: tags: ['v*']` с
+  `permissions: contents: write`, если jar нужно приложить к GitHub Release.
 
 ---
 
